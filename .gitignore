@@ -59,6 +59,8 @@ env.bak/
 venv.bak/
 
 # Project specific
+openspec/
+*_md/
 * md文档/
 *.pdf
 temp_result.zip

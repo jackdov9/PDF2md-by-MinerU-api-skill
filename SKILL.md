@@ -1,34 +1,50 @@
 ---
 name: mineru-pdf-reader
-description: Use this skill whenever the user asks to read, parse, or process one or more PDF files (.pdf). It converts the PDFs into Markdown using the MinerU (TextIn) API to handle long contexts, text, images, and tables perfectly, and then reads the resulting Markdown to fulfill the user's request. It also supports processing multiple PDFs simultaneously by creating separate output folders.
+description: Use this skill whenever the user asks to read, parse, summarize, translate, extract information from, or analyze one or more local PDF files (.pdf), especially when the document contains figures, charts, tables, formulas, or complex layouts. It converts each PDF via the MinerU API into durable Markdown (<stem>_md/<stem>.md) with sequentially named images (images/img_001.<ext>, ...), reuses existing converted outputs automatically, and guides full multimodal reading of the Markdown and every extracted image.
 ---
 
 # MinerU PDF Reader
 
-This skill is designed to handle PDF files effectively by converting them into Markdown (with images) using the MinerU / TextIn API before answering user queries. 
+本 Skill 用于将本地 PDF 文件通过 [MinerU](https://mineru.net) 官方 API 转换为结构化的 Markdown 文档与图片，再结合文本与图像完整回答用户问题。
 
-**核心动机与优势 (Core Motivation & Advantage):** 
-传统的 PDF 解析工具往往只能生硬地提取纯文本，这会导致文档中的图片、复杂的表格布局等关键信息大量丢失。而通过本工作流，AI Agent 可以**直接读取高质量的 Markdown 排版并结合本地保存的图片进行视觉分析**。这不仅避免了因上下文过长导致的崩溃，更使得机器能够像人类一样完整、准确地阅读文档里的图表和复杂结构。
+**核心动机与优势 (Core Motivation & Advantage):**
+传统的纯文本 PDF 提取容易丢失图表、公式和复杂表格结构。本工作流将 PDF 转换为可长期留存的 `<stem>_md/` 目录（包含 `<stem>.md` 与 `images/`），让 AI Agent 能够**同时读取高质量 Markdown 排版和所有本地图片**，准确理解图表细节与完整版面信息。
 
 ## 工作流 (Workflow)
 
-对于用户提供的每一个 PDF 文件，执行以下步骤：
+对于用户提供的每一个 `.pdf` 文件，按以下步骤执行：
 
-1. **定位目标 PDF 文件**: 找到用户想要阅读或处理的 `.pdf` 文件路径（例如 `论文A.pdf`）。
-2. **定位转换脚本**: 脚本 `convert_pdf.py` 位于本 Skill 目录下的 `scripts` 文件夹中（即与此 `SKILL.md` 同级的 `scripts/convert_pdf.py`）。在执行命令前，你必须先动态获取或拼接出该脚本在当前系统中的绝对路径。
-3. **确定输出文件夹名称**: 根据 PDF 的文件名动态创建一个专属的文件夹名称。规则为：去掉 `.pdf` 后缀，加上 ` md文档`。例如：对于 `论文A.pdf`，输出文件夹名称应为 `论文A md文档`。对于多篇论文（如论文A和论文B），分别对应 `论文A md文档` 和 `论文B md文档`。
-4. **转换 PDF**: 运行打包好的 Python 脚本，将 PDF 转换为 Markdown 文档及包含图片的文件夹。
-   - 运行命令: `python <转换脚本的绝对路径> <PDF的路径> "<输出文件夹名称>"`
-   - 例如：`python C:\path\to\skill\scripts\convert_pdf.py 论文A.pdf "论文A md文档"`
-5. **获取并读取所有输出文件 (强制视觉)**: 转换完成后，你**绝对不能只读取 `document.md`**。你必须：
-   - 首先，使用文件系统工具（如 `list_directory`）列出该输出文件夹下的所有文件。
-   - 然后，**主动调用你的文件读取工具（如 `read_file`）将列出的所有文件（包括 `document.md` 以及所有的 `.jpg`, `.png` 图片文件）全部读取进你的上下文中**。
-   - 只有显式地对图片调用了 `read_file`，你才能真正“看到”它们。不要跳过这一步！
-6. **完成用户需求**: 综合你刚刚同时读取到的 Markdown 文本结构和所有真实图片、表格的内容，准确回答用户的原始请求。
+1. **定位目标 PDF 文件**：确认用户要处理的 `.pdf` 文件路径（例如 `papers/attention.pdf`）。
+2. **定位转换脚本**：转换脚本位于本 Skill 目录下的 `scripts/convert_pdf.py`（与此 `SKILL.md` 同级的 `scripts/convert_pdf.py`）。执行命令前，先确定该脚本在当前系统中的绝对路径。
+3. **运行转换脚本**：
+   - 默认命令（自动输出到 PDF 同级目录的 `<stem>_md/`，若已存在 `<stem>.md` 则自动复用缓存）：
+     ```bash
+     python3 "<skill_dir>/scripts/convert_pdf.py" "<pdf_path>"
+     ```
+     （在未提供 `python3` 命令的 Windows 环境下可使用 `python`。）
+   - 可选参数：
+     - `-o "<output_dir>"` / `--output "<output_dir>"`：指定自定义输出目录。
+     - `--force`：当用户明确要求重新解析已转换过的 PDF 时强制重新调用 API。
+     - `--insecure`：当用户处于自签名本地代理导致 SSL 校验失败时跳过证书校验。
+   - 处理多个 PDF 时，逐个对每个 `.pdf` 文件运行脚本；默认规则会自动为每个文件创建独立的 `<stem>_md/` 目录。
+4. **解析脚本输出清单**：脚本退出码为 `0` 后，会在标准输出末尾打印结构化结果清单：
+   ```text
+   STATUS: converted   # 或 cached
+   OUTPUT_DIR: /abs/path/to/<stem>_md
+   MARKDOWN: /abs/path/to/<stem>_md/<stem>.md
+   IMAGES (N):
+   - /abs/path/to/<stem>_md/images/img_001.jpg
+   - /abs/path/to/<stem>_md/images/img_002.png
+   ```
+   如果脚本返回非零退出码，请检查标准错误输出并向用户说明原因（例如缺失 `MINERU_API_TOKEN` 或网络异常），不要继续假设文件已生成。
+5. **读取 Markdown 与全部图片（强制视觉）**：转换或命中缓存后，**绝对不能只读取 `<stem>.md`**。你必须：
+   - 使用你的文件读取工具读取清单中给出的 `<stem>.md` 文件；
+   - 使用你的文件/图片读取工具，**逐一读取清单 `IMAGES` 中列出的每一张图片**（位于 `<output_dir>/images/` 目录下，按文档出现顺序命名为 `img_001.<ext>`、`img_002.<ext>` 等）。如果未看到清单，先列出 `<output_dir>/images/` 目录并读取其中的全部图片文件。
+   - 只有显式读取了这些图片文件，你才能真正“看到”图表内容，切勿跳过。
+6. **完成用户需求**：综合 `<stem>.md` 的正文、表格结构以及已读取的全部图片内容，准确、完整地回答用户请求。
 
 ## 重要指令 (Critical Instructions)
 
-- **绝对不要直接使用普通工具读取 PDF 文件**。在执行任何读取操作前，必须先使用脚本进行转换。
-- **强制多模态读取策略**：由于大模型在纯文本读取时容易忽略图片，你被**强制要求**在转换完成后，使用 `list_directory` 查看输出文件夹，并对其中的**每一张图片**主动执行 `read_file`。如果你没有留下调用 `read_file` 读取图片的工具执行记录，说明你违背了本 Skill 的核心工作流！
-- 处理多个 PDF 时，请确保为每个 PDF 单独运行脚本，并指定各自独立的输出文件夹（基于其原文件名）。
-- Python 脚本是独立运行的。它依赖 `requests` 和 `urllib3` 库，并且需要读取系统环境变量 `MINERU_API_TOKEN` 作为访问凭证。如果脚本执行提示缺失 token，请提醒用户配置该环境变量。
+- **不要跳过转换直接用纯文本工具粗读 PDF**：处理本地 `.pdf` 前，必须先运行 `scripts/convert_pdf.py`（若此前已转换过，脚本会自动复用本地 `<stem>_md/` 结果而不会重复消耗额度）。
+- **强制多模态读取策略**：无论本次是新转换（`STATUS: converted`）还是复用缓存（`STATUS: cached`），只要 `IMAGES` 数量大于 `0`，你都必须使用文件/图片读取工具主动读取**每一张**提取出的图片。若没有实际读取图片，即违背本 Skill 的核心工作流。
+- **零第三方依赖**：`scripts/convert_pdf.py` 仅依赖 Python 3.7+ 标准库，无需安装任何第三方包。首次远程解析需要读取系统环境变量 `MINERU_API_TOKEN`；若脚本提示缺失该环境变量，请提醒用户配置后重试。
